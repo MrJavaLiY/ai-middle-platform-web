@@ -1,0 +1,286 @@
+<template>
+  <div class="queue-manage">
+    <el-tabs v-model="activeTab" type="border-card">
+      <!-- 推理任务列表 -->
+      <el-tab-pane label="推理任务" name="tasks">
+        <!-- 搜索栏 -->
+        <el-form :inline="true" :model="taskQuery" class="search-form">
+          <el-form-item label="任务分类">
+            <el-input v-model="taskQuery.taskCategory" placeholder="请输入分类" clearable style="width: 160px" />
+          </el-form-item>
+          <el-form-item label="状态">
+            <el-select v-model="taskQuery.status" placeholder="全部" clearable style="width: 130px">
+              <el-option label="待处理" :value="0" />
+              <el-option label="处理中" :value="1" />
+              <el-option label="已完成" :value="2" />
+              <el-option label="失败" :value="3" />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" @click="loadTasks">
+              <el-icon><Search /></el-icon> 查询
+            </el-button>
+            <el-button type="success" @click="showSubmitDialog = true">
+              <el-icon><Plus /></el-icon> 提交任务
+            </el-button>
+          </el-form-item>
+        </el-form>
+
+        <!-- 任务表格 -->
+        <el-table :data="taskList" v-loading="taskLoading" border stripe style="width: 100%">
+          <el-table-column prop="id" label="ID" width="70" align="center" />
+          <el-table-column prop="taskCategory" label="任务分类" width="130" />
+          <el-table-column prop="prompt" label="提示词" min-width="200" show-overflow-tooltip />
+          <el-table-column prop="statusDesc" label="状态" width="100" align="center">
+            <template #default="{ row }">
+              <el-tag :type="statusTagType(row.status)" size="small">{{ row.statusDesc }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="callbackType" label="回调类型" width="100" align="center" />
+          <el-table-column prop="retryCount" label="重试" width="70" align="center" />
+          <el-table-column prop="enqueueTime" label="入队时间" width="170">
+            <template #default="{ row }">{{ formatDateTime(row.enqueueTime) }}</template>
+          </el-table-column>
+          <el-table-column prop="endInferenceTime" label="完成时间" width="170">
+            <template #default="{ row }">{{ formatDateTime(row.endInferenceTime) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="160" align="center" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" size="small" @click="viewTaskDetail(row)">详情</el-button>
+              <el-button link type="warning" size="small" v-if="row.status === 0" @click="handleCancelTask(row)">取消</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <!-- 分页 -->
+        <el-pagination
+          class="pagination"
+          v-model:current-page="taskQuery.pageNum"
+          v-model:page-size="taskQuery.pageSize"
+          :page-sizes="[10, 20, 50]"
+          :total="taskTotal"
+          layout="total, sizes, prev, pager, next, jumper"
+          @size-change="loadTasks"
+          @current-change="loadTasks"
+        />
+      </el-tab-pane>
+
+      <!-- 审计日志 -->
+      <el-tab-pane label="审计日志" name="logs">
+        <el-form :inline="true" :model="logQuery" class="search-form">
+          <el-form-item label="队列ID">
+            <el-input v-model="logQuery.queueId" placeholder="队列ID" clearable style="width: 120px" />
+          </el-form-item>
+          <el-form-item label="模型名称">
+            <el-input v-model="logQuery.modelName" placeholder="模型名称" clearable style="width: 160px" />
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" @click="loadAuditLogs">
+              <el-icon><Search /></el-icon> 查询
+            </el-button>
+          </el-form-item>
+        </el-form>
+
+        <el-table :data="logList" v-loading="logLoading" border stripe style="width: 100%">
+          <el-table-column prop="id" label="ID" width="70" align="center" />
+          <el-table-column prop="queueId" label="队列ID" width="90" align="center" />
+          <el-table-column prop="modelName" label="模型名称" width="140" />
+          <el-table-column prop="promptTokens" label="Prompt Tokens" width="130" align="center" />
+          <el-table-column prop="completionTokens" label="Completion Tokens" width="150" align="center" />
+          <el-table-column prop="totalTokens" label="Total Tokens" width="120" align="center" />
+          <el-table-column prop="durationMs" label="耗时(ms)" width="100" align="center" />
+          <el-table-column prop="createTime" label="创建时间" min-width="170">
+            <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
+          </el-table-column>
+        </el-table>
+
+        <el-pagination
+          class="pagination"
+          v-model:current-page="logQuery.pageNum"
+          v-model:page-size="logQuery.pageSize"
+          :page-sizes="[10, 20, 50]"
+          :total="logTotal"
+          layout="total, sizes, prev, pager, next, jumper"
+          @size-change="loadAuditLogs"
+          @current-change="loadAuditLogs"
+        />
+      </el-tab-pane>
+    </el-tabs>
+
+    <!-- 提交任务弹窗 -->
+    <el-dialog v-model="showSubmitDialog" title="提交推理任务" width="560px" destroy-on-close>
+      <el-form :model="submitForm" :rules="submitRules" ref="submitRef" label-width="100px">
+        <el-form-item label="模型配置ID" prop="modelConfigId">
+          <el-input-number v-model="submitForm.modelConfigId" :min="1" style="width: 100%" />
+        </el-form-item>
+        <el-form-item label="任务分类" prop="taskCategory">
+          <el-input v-model="submitForm.taskCategory" placeholder="如: text_generation" />
+        </el-form-item>
+        <el-form-item label="提示词" prop="prompt">
+          <el-input v-model="submitForm.prompt" type="textarea" :rows="4" placeholder="请输入推理提示词" />
+        </el-form-item>
+        <el-form-item label="回调类型" prop="callbackType">
+          <el-select v-model="submitForm.callbackType" placeholder="请选择" style="width: 100%">
+            <el-option label="REDIS" value="REDIS" />
+            <el-option label="HTTP" value="HTTP" />
+            <el-option label="DB" value="DB" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="回调地址" prop="callbackAddress" v-if="submitForm.callbackType === 'HTTP'">
+          <el-input v-model="submitForm.callbackAddress" placeholder="http://..." />
+        </el-form-item>
+        <el-form-item label="最大重试">
+          <el-input-number v-model="submitForm.maxRetry" :min="0" :max="10" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showSubmitDialog = false">取消</el-button>
+        <el-button type="primary" @click="handleSubmitTask" :loading="submitLoading">提交</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 任务详情弹窗 -->
+    <el-dialog v-model="showDetailDialog" title="任务详情" width="640px" destroy-on-close>
+      <el-descriptions :column="2" border v-if="taskDetail">
+        <el-descriptions-item label="任务ID">{{ taskDetail.id }}</el-descriptions-item>
+        <el-descriptions-item label="模型配置ID">{{ taskDetail.modelConfigId }}</el-descriptions-item>
+        <el-descriptions-item label="任务分类">{{ taskDetail.taskCategory }}</el-descriptions-item>
+        <el-descriptions-item label="状态">
+          <el-tag :type="statusTagType(taskDetail.status)" size="small">{{ taskDetail.statusDesc }}</el-tag>
+        </el-descriptions-item>
+        <el-descriptions-item label="回调类型">{{ taskDetail.callbackType }}</el-descriptions-item>
+        <el-descriptions-item label="回调地址">{{ taskDetail.callbackAddress }}</el-descriptions-item>
+        <el-descriptions-item label="重试次数">{{ taskDetail.retryCount }}</el-descriptions-item>
+        <el-descriptions-item label="入队时间">{{ formatDateTime(taskDetail.enqueueTime) }}</el-descriptions-item>
+        <el-descriptions-item label="开始推理时间">{{ formatDateTime(taskDetail.startInferenceTime) }}</el-descriptions-item>
+        <el-descriptions-item label="结束推理时间">{{ formatDateTime(taskDetail.endInferenceTime) }}</el-descriptions-item>
+        <el-descriptions-item label="回调完成时间">{{ formatDateTime(taskDetail.callbackTime) }}</el-descriptions-item>
+        <el-descriptions-item label="创建时间">{{ formatDateTime(taskDetail.createTime) }}</el-descriptions-item>
+        <el-descriptions-item label="提示词" :span="2">
+          <div style="white-space: pre-wrap; max-height: 120px; overflow-y: auto;">{{ taskDetail.prompt }}</div>
+        </el-descriptions-item>
+        <el-descriptions-item label="推理结果" :span="2" v-if="taskDetail.responseContent">
+          <div style="white-space: pre-wrap; max-height: 200px; overflow-y: auto;">{{ taskDetail.responseContent }}</div>
+        </el-descriptions-item>
+        <el-descriptions-item label="回调结果" :span="2" v-if="taskDetail.callbackResult">
+          {{ taskDetail.callbackResult }}
+        </el-descriptions-item>
+        <el-descriptions-item label="错误信息" :span="2" v-if="taskDetail.errorMessage">
+          <span style="color: #f56c6c">{{ taskDetail.errorMessage }}</span>
+        </el-descriptions-item>
+      </el-descriptions>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup>
+import { ref, reactive, onMounted } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { queryTasks, getTaskDetail, submitTask, cancelTask, queryAuditLogs } from '../api/queue'
+import { formatDateTime } from '../utils/format'
+
+const activeTab = ref('tasks')
+
+// ========== 任务列表 ==========
+const taskLoading = ref(false)
+const taskList = ref([])
+const taskTotal = ref(0)
+const taskQuery = reactive({ pageNum: 1, pageSize: 10, taskCategory: '', status: undefined })
+
+async function loadTasks() {
+  taskLoading.value = true
+  try {
+    const data = await queryTasks(taskQuery)
+    taskList.value = data.records || []
+    taskTotal.value = data.total || 0
+  } finally {
+    taskLoading.value = false
+  }
+}
+
+function statusTagType(status) {
+  const map = { 0: 'info', 1: 'warning', 2: 'success', 3: 'danger' }
+  return map[status] || 'info'
+}
+
+// ========== 提交任务 ==========
+const showSubmitDialog = ref(false)
+const submitLoading = ref(false)
+const submitRef = ref(null)
+const submitForm = reactive({
+  modelConfigId: undefined,
+  taskCategory: '',
+  prompt: '',
+  callbackType: 'DB',
+  callbackAddress: '',
+  maxRetry: 3
+})
+const submitRules = {
+  modelConfigId: [{ required: true, message: '请输入模型配置ID', trigger: 'blur' }],
+  taskCategory: [{ required: true, message: '请输入任务分类', trigger: 'blur' }],
+  prompt: [{ required: true, message: '请输入提示词', trigger: 'blur' }],
+  callbackType: [{ required: true, message: '请选择回调类型', trigger: 'change' }]
+}
+
+async function handleSubmitTask() {
+  const valid = await submitRef.value.validate().catch(() => false)
+  if (!valid) return
+  submitLoading.value = true
+  try {
+    await submitTask(submitForm)
+    ElMessage.success('任务提交成功')
+    showSubmitDialog.value = false
+    Object.assign(submitForm, { modelConfigId: undefined, taskCategory: '', prompt: '', callbackType: 'DB', callbackAddress: '', maxRetry: 3 })
+    loadTasks()
+  } finally {
+    submitLoading.value = false
+  }
+}
+
+// ========== 任务详情 ==========
+const showDetailDialog = ref(false)
+const taskDetail = ref(null)
+
+async function viewTaskDetail(row) {
+  const data = await getTaskDetail(row.id)
+  taskDetail.value = data
+  showDetailDialog.value = true
+}
+
+// ========== 取消任务 ==========
+async function handleCancelTask(row) {
+  await ElMessageBox.confirm(`确认取消任务 #${row.id} 吗？`, '提示', { type: 'warning' })
+  await cancelTask(row.id)
+  ElMessage.success('任务已取消')
+  loadTasks()
+}
+
+// ========== 审计日志 ==========
+const logLoading = ref(false)
+const logList = ref([])
+const logTotal = ref(0)
+const logQuery = reactive({ pageNum: 1, pageSize: 10, queueId: '', modelName: '' })
+
+async function loadAuditLogs() {
+  logLoading.value = true
+  try {
+    const data = await queryAuditLogs(logQuery)
+    logList.value = data.records || []
+    logTotal.value = data.total || 0
+  } finally {
+    logLoading.value = false
+  }
+}
+
+// ========== 初始化 ==========
+onMounted(() => {
+  loadTasks()
+  loadAuditLogs()
+})
+</script>
+
+<style scoped>
+.queue-manage { height: 100%; }
+.search-form { margin-bottom: 16px; }
+.pagination { margin-top: 16px; display: flex; justify-content: flex-end; }
+</style>

@@ -19,11 +19,52 @@
     <el-table :data="configList" v-loading="loading" border stripe style="width: 100%">
       <el-table-column prop="id" label="ID" width="70" align="center" />
       <el-table-column prop="configName" label="配置名称" width="150" />
+      <el-table-column prop="modelGroup" label="模型分组" width="100" align="center">
+        <template #default="{ row }">
+          <el-tag v-if="row.modelGroup" type="info" size="small">{{ row.modelGroup }}</el-tag>
+          <span v-else>-</span>
+        </template>
+      </el-table-column>
+      <el-table-column prop="baseType" label="基座类型" width="100" align="center">
+        <template #default="{ row }">
+          <el-tag :type="row.baseType === 'openai' ? 'danger' : row.baseType === 'vllm' ? 'success' : ''" size="small">
+            {{ row.baseType || 'ollama' }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column prop="configType" label="配置类型" width="110" align="center">
+        <template #default="{ row }">
+          <el-tag :type="row.configType === 1 ? '' : 'warning'" size="small">
+            {{ row.configType === 1 ? '固定提示词' : '基础模型' }}
+          </el-tag>
+        </template>
+      </el-table-column>
       <el-table-column prop="modelName" label="模型名称" width="140" />
       <el-table-column prop="ollamaBaseUrl" label="Ollama地址" min-width="180" show-overflow-tooltip />
       <el-table-column prop="agentName" label="Agent名称" width="130" />
       <el-table-column prop="timeoutSeconds" label="超时(秒)" width="90" align="center" />
       <el-table-column prop="maxIters" label="最大迭代" width="90" align="center" />
+      <el-table-column prop="temperature" label="温度" width="80" align="center" />
+      <el-table-column prop="topP" label="Top P" width="80" align="center" />
+      <el-table-column prop="thinkingLevel" label="思考档位" width="100" align="center">
+        <template #default="{ row }">
+          <el-tag v-if="row.thinkingLevel" size="small">{{ row.thinkingLevel }}</el-tag>
+          <span v-else>-</span>
+        </template>
+      </el-table-column>
+      <el-table-column prop="healthStatus" label="心跳状态" width="100" align="center">
+        <template #default="{ row }">
+          <el-tag :type="row.healthStatus === 1 ? 'success' : row.healthStatus === 2 ? 'danger' : 'info'" size="small">
+            {{ row.healthStatus === 1 ? '健康' : row.healthStatus === 2 ? '异常' : '未检测' }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column prop="lastHeartbeatTime" label="最近心跳" width="170">
+        <template #default="{ row }">{{ row.lastHeartbeatTime ? formatDateTime(row.lastHeartbeatTime) : '-' }}</template>
+      </el-table-column>
+      <el-table-column prop="heartbeatMessage" label="心跳信息" width="140" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.heartbeatMessage || '-' }}</template>
+      </el-table-column>
       <el-table-column prop="runStatusDesc" label="运行状态" width="110" align="center">
         <template #default="{ row }">
           <el-tag :type="row.runStatus === 1 ? 'success' : 'info'" size="small">
@@ -58,29 +99,86 @@
     />
 
     <!-- 新增/编辑弹窗 -->
-    <el-dialog v-model="showDialog" :title="isEdit ? '编辑配置' : '新增配置'" width="600px" destroy-on-close>
-      <el-form :model="form" :rules="rules" ref="formRef" label-width="110px">
+    <el-dialog v-model="showDialog" :title="isEdit ? '编辑配置' : '新增配置'" width="720px" destroy-on-close>
+      <el-form :model="form" :rules="rules" ref="formRef" label-width="120px">
+        <el-divider content-position="left">基本信息</el-divider>
         <el-form-item label="配置名称" prop="configName">
           <el-input v-model="form.configName" placeholder="请输入配置名称" />
         </el-form-item>
-        <el-form-item label="Ollama地址" prop="ollamaBaseUrl">
-          <el-input v-model="form.ollamaBaseUrl" placeholder="如: http://localhost:11434" />
+        <el-form-item label="模型分组">
+          <el-input v-model="form.modelGroup" placeholder="可选，同组为同一模型的不同部署" />
+        </el-form-item>
+        <el-form-item label="基座类型" prop="baseType">
+          <el-select v-model="form.baseType" placeholder="请选择基座类型" style="width: 100%">
+            <el-option label="Ollama（本地服务）" value="ollama" />
+            <el-option label="vLLM（自建部署）" value="vllm" />
+            <el-option label="OpenAI（商用API）" value="openai" />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="form.baseType === 'ollama' ? 'Ollama地址' : '服务地址'" prop="ollamaBaseUrl">
+          <el-input v-model="form.ollamaBaseUrl"
+            :placeholder="form.baseType === 'ollama' ? '如: http://localhost:11434' : '如: https://api.openai.com/v1'" />
+        </el-form-item>
+        <el-form-item v-if="form.baseType !== 'ollama'" label="API密钥" prop="apiKey">
+          <el-input v-model="form.apiKey" type="password" show-password
+            :placeholder="form.baseType === 'openai' ? '请输入API密钥（必填）' : '可选，视部署情况填写'" />
         </el-form-item>
         <el-form-item label="模型名称" prop="modelName">
           <el-input v-model="form.modelName" placeholder="如: llama3" />
         </el-form-item>
-        <el-form-item label="超时时间(秒)">
-          <el-input-number v-model="form.timeoutSeconds" :min="10" :max="3600" style="width: 100%" />
-        </el-form-item>
         <el-form-item label="Agent名称" prop="agentName">
           <el-input v-model="form.agentName" placeholder="请输入Agent名称" />
         </el-form-item>
+        <el-form-item label="配置类型" prop="configType">
+          <el-radio-group v-model="form.configType">
+            <el-radio :value="1">固定提示词模型</el-radio>
+            <el-radio :value="2">基础模型</el-radio>
+          </el-radio-group>
+          <div style="color: #909399; font-size: 12px; line-height: 1.4; margin-top: 4px;">
+            <template v-if="form.configType === 1">平台内置固定sysPrompt，外部调用时无需传入</template>
+            <template v-else>仅建立模型运行环境，sysPrompt与用户提示词均由外部传入</template>
+          </div>
+        </el-form-item>
         <el-form-item label="系统提示词" prop="sysPrompt">
-          <el-input v-model="form.sysPrompt" type="textarea" :rows="4" placeholder="请输入系统提示词" />
+          <el-input v-model="form.sysPrompt" type="textarea" :rows="4"
+            :placeholder="form.configType === 1 ? '请输入系统提示词（固定提示词类型必填）' : '可选，基础模型类型下可为空'" />
+        </el-form-item>
+
+        <el-divider content-position="left">推理参数</el-divider>
+        <el-form-item label="超时时间(秒)">
+          <el-input-number v-model="form.timeoutSeconds" :min="10" :max="3600" style="width: 100%" />
         </el-form-item>
         <el-form-item label="最大迭代次数">
           <el-input-number v-model="form.maxIters" :min="1" :max="20" style="width: 100%" />
         </el-form-item>
+        <el-form-item label="上下文窗口(num_ctx)">
+          <el-input-number v-model="form.numCtx" :min="0" :max="128000" :step="1024" style="width: 100%" placeholder="0表示不限制" />
+        </el-form-item>
+        <el-form-item label="最大输出Token">
+          <el-input-number v-model="form.numPredict" :min="-1" :max="128000" :step="256" style="width: 100%" placeholder="-1表示不限制" />
+        </el-form-item>
+        <el-form-item label="采样温度">
+          <el-slider v-model="form.temperature" :min="0" :max="2" :step="0.1" show-input style="margin-right: 20px" />
+        </el-form-item>
+        <el-form-item label="核采样(top_p)">
+          <el-slider v-model="form.topP" :min="0" :max="1" :step="0.05" show-input style="margin-right: 20px" />
+        </el-form-item>
+
+        <el-divider content-position="left">运行参数</el-divider>
+        <el-form-item v-if="form.baseType === 'ollama'" label="内存驻留时长">
+          <el-input v-model="form.keepAlive" placeholder="如: 5m、24h、168h，留空默认168h" />
+        </el-form-item>
+        <el-form-item v-if="form.baseType === 'ollama'" label="思考档位">
+          <el-select v-model="form.thinkingLevel" placeholder="不传递think参数" clearable style="width: 100%">
+            <el-option label="disabled" value="disabled" />
+            <el-option label="enabled" value="enabled" />
+            <el-option label="low" value="low" />
+            <el-option label="medium" value="medium" />
+            <el-option label="high" value="high" />
+          </el-select>
+        </el-form-item>
+
+        <el-divider content-position="left">其他</el-divider>
         <el-form-item label="备注">
           <el-input v-model="form.remark" type="textarea" :rows="2" placeholder="可选备注描述" />
         </el-form-item>
@@ -94,7 +192,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { queryConfigs, getConfigDetail, saveConfig, deleteConfig, startConfig, stopConfig } from '../api/model'
 import { formatDateTime } from '../utils/format'
@@ -124,27 +222,43 @@ const formRef = ref(null)
 const form = reactive({
   id: undefined,
   configName: '',
+  modelGroup: '',
+  baseType: 'ollama',
+  apiKey: '',
   ollamaBaseUrl: '',
   modelName: '',
   timeoutSeconds: 300,
   agentName: '',
   sysPrompt: '',
+  configType: 1,
   maxIters: 5,
+  numCtx: undefined,
+  numPredict: undefined,
+  temperature: undefined,
+  topP: undefined,
+  keepAlive: '',
+  thinkingLevel: '',
   remark: ''
 })
 
-const rules = {
+const rules = computed(() => ({
   configName: [{ required: true, message: '请输入配置名称', trigger: 'blur' }],
-  ollamaBaseUrl: [{ required: true, message: '请输入Ollama服务地址', trigger: 'blur' }],
+  baseType: [{ required: true, message: '请选择基座类型', trigger: 'change' }],
+  ollamaBaseUrl: [{ required: true, message: '请输入服务地址', trigger: 'blur' }],
   modelName: [{ required: true, message: '请输入模型名称', trigger: 'blur' }],
   agentName: [{ required: true, message: '请输入Agent名称', trigger: 'blur' }],
-  sysPrompt: [{ required: true, message: '请输入系统提示词', trigger: 'blur' }]
-}
+  configType: [{ required: true, message: '请选择配置类型', trigger: 'change' }],
+  sysPrompt: [{ required: form.configType === 1, message: '请输入系统提示词', trigger: 'blur' }],
+  apiKey: [{ required: form.baseType === 'openai', message: '请输入API密钥', trigger: 'blur' }]
+}))
 
 function resetForm() {
   Object.assign(form, {
-    id: undefined, configName: '', ollamaBaseUrl: '', modelName: '',
-    timeoutSeconds: 300, agentName: '', sysPrompt: '', maxIters: 5, remark: ''
+    id: undefined, configName: '', modelGroup: '', baseType: 'ollama', apiKey: '',
+    ollamaBaseUrl: '', modelName: '',
+    timeoutSeconds: 300, agentName: '', sysPrompt: '', configType: 1, maxIters: 5,
+    numCtx: undefined, numPredict: undefined, temperature: undefined, topP: undefined,
+    keepAlive: '', thinkingLevel: '', remark: ''
   })
 }
 
@@ -161,12 +275,22 @@ async function handleEdit(row) {
   Object.assign(form, {
     id: data.id,
     configName: data.configName,
+    modelGroup: data.modelGroup || '',
+    baseType: data.baseType || 'ollama',
+    apiKey: data.apiKey || '',
     ollamaBaseUrl: data.ollamaBaseUrl,
     modelName: data.modelName,
     timeoutSeconds: data.timeoutSeconds,
     agentName: data.agentName,
     sysPrompt: data.sysPrompt,
+    configType: data.configType || 1,
     maxIters: data.maxIters,
+    numCtx: data.numCtx,
+    numPredict: data.numPredict,
+    temperature: data.temperature,
+    topP: data.topP,
+    keepAlive: data.keepAlive || '',
+    thinkingLevel: data.thinkingLevel || '',
     remark: data.remark
   })
   showDialog.value = true

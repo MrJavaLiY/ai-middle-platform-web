@@ -2,7 +2,7 @@
   <el-container style="height: 100vh">
     <el-aside width="220px" style="background-color: #304156">
       <div class="logo">
-        <h3>AI推理管理平台</h3>
+        <h3>AI模型算力调度平台</h3>
       </div>
       <el-menu
         :default-active="currentRoute"
@@ -43,7 +43,7 @@ const titleMap = {
   '/queue': '推理队列管理',
   '/model': '模型配置管理'
 }
-const pageTitle = computed(() => titleMap[route.path] || 'AI推理管理平台')
+const pageTitle = computed(() => titleMap[route.path] || 'AI模型算力调度平台')
 </script>
 
 <style>

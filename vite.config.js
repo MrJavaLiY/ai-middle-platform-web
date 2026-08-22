@@ -7,7 +7,7 @@ export default defineConfig({
     port: 3000,
     proxy: {
       '/yx-ai-middle-platform': {
-        target: 'http://localhost:8111',
+        target: 'http://192.168.224.80:8111',
         changeOrigin: true
       }
     }

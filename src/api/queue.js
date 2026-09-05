@@ -43,6 +43,14 @@ export function queryAuditLogs(params) {
   })
 }
 
+// 查询审计日志详情
+export function getAuditLogDetail(id) {
+  return request({
+    url: `/api/ai/inference/audit/logs/${id}`,
+    method: 'get'
+  })
+}
+
 // 查询Ollama配置
 export function getOllamaConfig() {
   return request({

@@ -29,8 +29,20 @@
         <!-- 任务表格 -->
         <el-table :data="taskList" v-loading="taskLoading" border stripe style="width: 100%">
           <el-table-column prop="id" label="ID" width="70" align="center" />
+          <el-table-column prop="modelConfigId" label="配置ID" width="90" align="center">
+            <template #default="{ row }">{{ row.modelConfigId || '-' }}</template>
+          </el-table-column>
+          <el-table-column prop="modelGroup" label="模型分组" width="100" align="center">
+            <template #default="{ row }">
+              <el-tag v-if="row.modelGroup" type="info" size="small">{{ row.modelGroup }}</el-tag>
+              <span v-else>-</span>
+            </template>
+          </el-table-column>
           <el-table-column prop="taskCategory" label="任务分类" width="130" />
-          <el-table-column prop="prompt" label="提示词" min-width="200" show-overflow-tooltip />
+          <el-table-column prop="prompt" label="提示词" min-width="180" show-overflow-tooltip />
+          <el-table-column prop="sysPrompt" label="系统提示词" width="140" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.sysPrompt || '-' }}</template>
+          </el-table-column>
           <el-table-column prop="statusDesc" label="状态" width="100" align="center">
             <template #default="{ row }">
               <el-tag :type="statusTagType(row.status)" size="small">{{ row.statusDesc }}</el-tag>
@@ -88,9 +100,24 @@
           <el-table-column prop="promptTokens" label="Prompt Tokens" width="130" align="center" />
           <el-table-column prop="completionTokens" label="Completion Tokens" width="150" align="center" />
           <el-table-column prop="totalTokens" label="Total Tokens" width="120" align="center" />
-          <el-table-column prop="durationMs" label="耗时(ms)" width="100" align="center" />
-          <el-table-column prop="createTime" label="创建时间" min-width="170">
+          <el-table-column prop="latencyMs" label="耗时(ms)" width="100" align="center" />
+          <el-table-column prop="status" label="状态" width="80" align="center">
+            <template #default="{ row }">
+              <el-tag :type="row.status === 1 ? 'success' : 'danger'" size="small">
+                {{ row.status === 1 ? '成功' : '失败' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="errorMessage" label="错误信息" width="140" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.errorMessage || '-' }}</template>
+          </el-table-column>
+          <el-table-column prop="createTime" label="创建时间" width="170">
             <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="80" align="center" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" size="small" @click="viewLogDetail(row)">详情</el-button>
+            </template>
           </el-table-column>
         </el-table>
 
@@ -108,16 +135,23 @@
     </el-tabs>
 
     <!-- 提交任务弹窗 -->
-    <el-dialog v-model="showSubmitDialog" title="提交推理任务" width="560px" destroy-on-close>
-      <el-form :model="submitForm" :rules="submitRules" ref="submitRef" label-width="100px">
+    <el-dialog v-model="showSubmitDialog" title="提交推理任务" width="620px" destroy-on-close>
+      <el-form :model="submitForm" :rules="submitRules" ref="submitRef" label-width="110px">
         <el-form-item label="模型配置ID" prop="modelConfigId">
-          <el-input-number v-model="submitForm.modelConfigId" :min="1" style="width: 100%" />
+          <el-input-number v-model="submitForm.modelConfigId" :min="1" style="width: 100%" placeholder="指定具体配置" />
+          <div style="color: #909399; font-size: 12px; line-height: 1.4; margin-top: 4px;">指定具体配置ID，或与下方模型分组二选一</div>
+        </el-form-item>
+        <el-form-item label="模型分组" prop="modelGroup">
+          <el-input v-model="submitForm.modelGroup" placeholder="可选，由系统自动挑选组内配置" />
         </el-form-item>
         <el-form-item label="任务分类" prop="taskCategory">
           <el-input v-model="submitForm.taskCategory" placeholder="如: text_generation" />
         </el-form-item>
         <el-form-item label="提示词" prop="prompt">
           <el-input v-model="submitForm.prompt" type="textarea" :rows="4" placeholder="请输入推理提示词" />
+        </el-form-item>
+        <el-form-item label="系统提示词">
+          <el-input v-model="submitForm.sysPrompt" type="textarea" :rows="3" placeholder="可选，仅基础模型类型任务使用" />
         </el-form-item>
         <el-form-item label="回调类型" prop="callbackType">
           <el-select v-model="submitForm.callbackType" placeholder="请选择" style="width: 100%">
@@ -139,15 +173,44 @@
       </template>
     </el-dialog>
 
+    <!-- 审计日志详情弹窗 -->
+    <el-dialog v-model="showLogDetailDialog" title="审计日志详情" width="700px" destroy-on-close>
+      <el-descriptions :column="2" border v-if="logDetail">
+        <el-descriptions-item label="日志ID">{{ logDetail.id }}</el-descriptions-item>
+        <el-descriptions-item label="队列ID">{{ logDetail.queueId }}</el-descriptions-item>
+        <el-descriptions-item label="模型名称">{{ logDetail.modelName }}</el-descriptions-item>
+        <el-descriptions-item label="状态">
+          <el-tag :type="logDetail.status === 1 ? 'success' : 'danger'" size="small">
+            {{ logDetail.status === 1 ? '成功' : '失败' }}
+          </el-tag>
+        </el-descriptions-item>
+        <el-descriptions-item label="Prompt Tokens">{{ logDetail.promptTokens }}</el-descriptions-item>
+        <el-descriptions-item label="Completion Tokens">{{ logDetail.completionTokens }}</el-descriptions-item>
+        <el-descriptions-item label="Total Tokens">{{ logDetail.totalTokens }}</el-descriptions-item>
+        <el-descriptions-item label="耗时(ms)">{{ logDetail.latencyMs }}</el-descriptions-item>
+        <el-descriptions-item label="创建时间" :span="2">{{ formatDateTime(logDetail.createTime) }}</el-descriptions-item>
+        <el-descriptions-item label="请求体" :span="2" v-if="logDetail.requestBody">
+          <div style="white-space: pre-wrap; max-height: 200px; overflow-y: auto; font-size: 12px; word-break: break-all;">{{ logDetail.requestBody }}</div>
+        </el-descriptions-item>
+        <el-descriptions-item label="响应体" :span="2" v-if="logDetail.responseBody">
+          <div style="white-space: pre-wrap; max-height: 200px; overflow-y: auto; font-size: 12px; word-break: break-all;">{{ logDetail.responseBody }}</div>
+        </el-descriptions-item>
+        <el-descriptions-item label="错误信息" :span="2" v-if="logDetail.errorMessage">
+          <span style="color: #f56c6c; white-space: pre-wrap;">{{ logDetail.errorMessage }}</span>
+        </el-descriptions-item>
+      </el-descriptions>
+    </el-dialog>
+
     <!-- 任务详情弹窗 -->
     <el-dialog v-model="showDetailDialog" title="任务详情" width="640px" destroy-on-close>
       <el-descriptions :column="2" border v-if="taskDetail">
         <el-descriptions-item label="任务ID">{{ taskDetail.id }}</el-descriptions-item>
-        <el-descriptions-item label="模型配置ID">{{ taskDetail.modelConfigId }}</el-descriptions-item>
-        <el-descriptions-item label="任务分类">{{ taskDetail.taskCategory }}</el-descriptions-item>
         <el-descriptions-item label="状态">
           <el-tag :type="statusTagType(taskDetail.status)" size="small">{{ taskDetail.statusDesc }}</el-tag>
         </el-descriptions-item>
+        <el-descriptions-item label="模型配置ID">{{ taskDetail.modelConfigId || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="模型分组">{{ taskDetail.modelGroup || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="任务分类">{{ taskDetail.taskCategory }}</el-descriptions-item>
         <el-descriptions-item label="回调类型">{{ taskDetail.callbackType }}</el-descriptions-item>
         <el-descriptions-item label="回调地址">{{ taskDetail.callbackAddress }}</el-descriptions-item>
         <el-descriptions-item label="重试次数">{{ taskDetail.retryCount }}</el-descriptions-item>
@@ -155,9 +218,12 @@
         <el-descriptions-item label="开始推理时间">{{ formatDateTime(taskDetail.startInferenceTime) }}</el-descriptions-item>
         <el-descriptions-item label="结束推理时间">{{ formatDateTime(taskDetail.endInferenceTime) }}</el-descriptions-item>
         <el-descriptions-item label="回调完成时间">{{ formatDateTime(taskDetail.callbackTime) }}</el-descriptions-item>
-        <el-descriptions-item label="创建时间">{{ formatDateTime(taskDetail.createTime) }}</el-descriptions-item>
+        <el-descriptions-item label="创建时间" :span="2">{{ formatDateTime(taskDetail.createTime) }}</el-descriptions-item>
         <el-descriptions-item label="提示词" :span="2">
           <div style="white-space: pre-wrap; max-height: 120px; overflow-y: auto;">{{ taskDetail.prompt }}</div>
+        </el-descriptions-item>
+        <el-descriptions-item label="系统提示词" :span="2" v-if="taskDetail.sysPrompt">
+          <div style="white-space: pre-wrap; max-height: 120px; overflow-y: auto;">{{ taskDetail.sysPrompt }}</div>
         </el-descriptions-item>
         <el-descriptions-item label="推理结果" :span="2" v-if="taskDetail.responseContent">
           <div style="white-space: pre-wrap; max-height: 200px; overflow-y: auto;">{{ taskDetail.responseContent }}</div>
@@ -176,7 +242,7 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { queryTasks, getTaskDetail, submitTask, cancelTask, queryAuditLogs } from '../api/queue'
+import { queryTasks, getTaskDetail, submitTask, cancelTask, queryAuditLogs, getAuditLogDetail } from '../api/queue'
 import { formatDateTime } from '../utils/format'
 
 const activeTab = ref('tasks')
@@ -209,14 +275,33 @@ const submitLoading = ref(false)
 const submitRef = ref(null)
 const submitForm = reactive({
   modelConfigId: undefined,
+  modelGroup: '',
   taskCategory: '',
   prompt: '',
+  sysPrompt: '',
   callbackType: 'DB',
   callbackAddress: '',
   maxRetry: 3
 })
 const submitRules = {
-  modelConfigId: [{ required: true, message: '请输入模型配置ID', trigger: 'blur' }],
+  modelConfigId: [{
+    validator: (rule, value, callback) => {
+      if (!value && !submitForm.modelGroup) {
+        callback(new Error('模型配置ID与模型分组至少填写一项'))
+      } else {
+        callback()
+      }
+    }, trigger: 'change'
+  }],
+  modelGroup: [{
+    validator: (rule, value, callback) => {
+      if (!value && !submitForm.modelConfigId) {
+        callback(new Error('模型配置ID与模型分组至少填写一项'))
+      } else {
+        callback()
+      }
+    }, trigger: 'blur'
+  }],
   taskCategory: [{ required: true, message: '请输入任务分类', trigger: 'blur' }],
   prompt: [{ required: true, message: '请输入提示词', trigger: 'blur' }],
   callbackType: [{ required: true, message: '请选择回调类型', trigger: 'change' }]
@@ -230,7 +315,7 @@ async function handleSubmitTask() {
     await submitTask(submitForm)
     ElMessage.success('任务提交成功')
     showSubmitDialog.value = false
-    Object.assign(submitForm, { modelConfigId: undefined, taskCategory: '', prompt: '', callbackType: 'DB', callbackAddress: '', maxRetry: 3 })
+    Object.assign(submitForm, { modelConfigId: undefined, modelGroup: '', taskCategory: '', prompt: '', sysPrompt: '', callbackType: 'DB', callbackAddress: '', maxRetry: 3 })
     loadTasks()
   } finally {
     submitLoading.value = false
@@ -270,6 +355,16 @@ async function loadAuditLogs() {
   } finally {
     logLoading.value = false
   }
+}
+
+// ========== 审计日志详情 ==========
+const showLogDetailDialog = ref(false)
+const logDetail = ref(null)
+
+async function viewLogDetail(row) {
+  const data = await getAuditLogDetail(row.id)
+  logDetail.value = data
+  showLogDetailDialog.value = true
 }
 
 // ========== 初始化 ==========

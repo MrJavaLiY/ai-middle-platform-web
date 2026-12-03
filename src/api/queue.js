@@ -43,11 +43,36 @@ export function queryAuditLogs(params) {
   })
 }
 
-// 查询审计日志详情
-export function getAuditLogDetail(id) {
+// 查询线程池状态
+export function getPoolStatus() {
   return request({
-    url: `/api/ai/inference/audit/logs/${id}`,
+    url: '/api/ai/inference/pools/status',
     method: 'get'
+  })
+}
+
+// 动态调整线程池大小
+export function resizePool(poolKey, poolSize) {
+  return request({
+    url: `/api/ai/inference/pools/${poolKey}/resize`,
+    method: 'post',
+    params: { poolSize }
+  })
+}
+
+// 关闭指定线程池
+export function shutdownPool(poolKey) {
+  return request({
+    url: `/api/ai/inference/pools/${poolKey}/shutdown`,
+    method: 'post'
+  })
+}
+
+// 手动心跳检测
+export function triggerHeartbeat(id) {
+  return request({
+    url: `/api/ai/model-config/${id}/heartbeat`,
+    method: 'post'
   })
 }
 

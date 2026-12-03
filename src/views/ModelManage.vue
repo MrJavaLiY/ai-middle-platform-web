@@ -32,11 +32,21 @@
           </el-tag>
         </template>
       </el-table-column>
+      <el-table-column prop="modelType" label="模型类型" width="110" align="center">
+        <template #default="{ row }">
+          <el-tag :type="row.modelType === 2 ? 'success' : ''" size="small">
+            {{ row.modelType === 2 ? 'Embedding' : 'LLM大模型' }}
+          </el-tag>
+        </template>
+      </el-table-column>
       <el-table-column prop="configType" label="配置类型" width="110" align="center">
         <template #default="{ row }">
-          <el-tag :type="row.configType === 1 ? '' : 'warning'" size="small">
-            {{ row.configType === 1 ? '固定提示词' : '基础模型' }}
-          </el-tag>
+          <template v-if="row.modelType !== 2">
+            <el-tag :type="row.configType === 1 ? '' : 'warning'" size="small">
+              {{ row.configType === 1 ? '固定提示词' : '基础模型' }}
+            </el-tag>
+          </template>
+          <span v-else>-</span>
         </template>
       </el-table-column>
       <el-table-column prop="modelName" label="模型名称" width="140" />
@@ -105,6 +115,12 @@
         <el-form-item label="配置名称" prop="configName">
           <el-input v-model="form.configName" placeholder="请输入配置名称" />
         </el-form-item>
+        <el-form-item label="模型类型" prop="modelType">
+          <el-radio-group v-model="form.modelType">
+            <el-radio :value="1">LLM大模型</el-radio>
+            <el-radio :value="2">Embedding向量模型</el-radio>
+          </el-radio-group>
+        </el-form-item>
         <el-form-item label="模型分组">
           <el-input v-model="form.modelGroup" placeholder="可选，同组为同一模型的不同部署" />
         </el-form-item>
@@ -126,22 +142,29 @@
         <el-form-item label="模型名称" prop="modelName">
           <el-input v-model="form.modelName" placeholder="如: llama3" />
         </el-form-item>
-        <el-form-item label="Agent名称" prop="agentName">
-          <el-input v-model="form.agentName" placeholder="请输入Agent名称" />
-        </el-form-item>
-        <el-form-item label="配置类型" prop="configType">
-          <el-radio-group v-model="form.configType">
-            <el-radio :value="1">固定提示词模型</el-radio>
-            <el-radio :value="2">基础模型</el-radio>
-          </el-radio-group>
-          <div style="color: #909399; font-size: 12px; line-height: 1.4; margin-top: 4px;">
-            <template v-if="form.configType === 1">平台内置固定sysPrompt，外部调用时无需传入</template>
-            <template v-else>仅建立模型运行环境，sysPrompt与用户提示词均由外部传入</template>
-          </div>
-        </el-form-item>
-        <el-form-item label="系统提示词" prop="sysPrompt">
-          <el-input v-model="form.sysPrompt" type="textarea" :rows="4"
-            :placeholder="form.configType === 1 ? '请输入系统提示词（固定提示词类型必填）' : '可选，基础模型类型下可为空'" />
+        <!-- LLM大模型专属字段 -->
+        <template v-if="form.modelType === 1">
+          <el-form-item label="Agent名称" prop="agentName">
+            <el-input v-model="form.agentName" placeholder="请输入Agent名称" />
+          </el-form-item>
+          <el-form-item label="配置类型" prop="configType">
+            <el-radio-group v-model="form.configType">
+              <el-radio :value="1">固定提示词模型</el-radio>
+              <el-radio :value="2">基础模型</el-radio>
+            </el-radio-group>
+            <div style="color: #909399; font-size: 12px; line-height: 1.4; margin-top: 4px;">
+              <template v-if="form.configType === 1">平台内置固定sysPrompt，外部调用时无需传入</template>
+              <template v-else>仅建立模型运行环境，sysPrompt与用户提示词均由外部传入</template>
+            </div>
+          </el-form-item>
+          <el-form-item label="系统提示词" prop="sysPrompt">
+            <el-input v-model="form.sysPrompt" type="textarea" :rows="4"
+              :placeholder="form.configType === 1 ? '请输入系统提示词（固定提示词类型必填）' : '可选，基础模型类型下可为空'" />
+          </el-form-item>
+        </template>
+        <!-- Embedding向量模型专属字段 -->
+        <el-form-item v-if="form.modelType === 2" label="向量维度">
+          <el-input-number v-model="form.embeddingDim" :min="0" :max="4096" :step="128" style="width: 100%" placeholder="可选，指定向量维度" />
         </el-form-item>
 
         <el-divider content-position="left">推理参数</el-divider>
@@ -222,6 +245,7 @@ const formRef = ref(null)
 const form = reactive({
   id: undefined,
   configName: '',
+  modelType: 1,
   modelGroup: '',
   baseType: 'ollama',
   apiKey: '',
@@ -238,27 +262,29 @@ const form = reactive({
   topP: undefined,
   keepAlive: '',
   thinkingLevel: '',
+  embeddingDim: undefined,
   remark: ''
 })
 
 const rules = computed(() => ({
   configName: [{ required: true, message: '请输入配置名称', trigger: 'blur' }],
+  modelType: [{ required: true, message: '请选择模型类型', trigger: 'change' }],
   baseType: [{ required: true, message: '请选择基座类型', trigger: 'change' }],
   ollamaBaseUrl: [{ required: true, message: '请输入服务地址', trigger: 'blur' }],
   modelName: [{ required: true, message: '请输入模型名称', trigger: 'blur' }],
-  agentName: [{ required: true, message: '请输入Agent名称', trigger: 'blur' }],
-  configType: [{ required: true, message: '请选择配置类型', trigger: 'change' }],
-  sysPrompt: [{ required: form.configType === 1, message: '请输入系统提示词', trigger: 'blur' }],
+  agentName: [{ required: form.modelType === 1, message: '请输入Agent名称', trigger: 'blur' }],
+  configType: [{ required: form.modelType === 1, message: '请选择配置类型', trigger: 'change' }],
+  sysPrompt: [{ required: form.modelType === 1 && form.configType === 1, message: '请输入系统提示词', trigger: 'blur' }],
   apiKey: [{ required: form.baseType === 'openai', message: '请输入API密钥', trigger: 'blur' }]
 }))
 
 function resetForm() {
   Object.assign(form, {
-    id: undefined, configName: '', modelGroup: '', baseType: 'ollama', apiKey: '',
+    id: undefined, configName: '', modelType: 1, modelGroup: '', baseType: 'ollama', apiKey: '',
     ollamaBaseUrl: '', modelName: '',
     timeoutSeconds: 300, agentName: '', sysPrompt: '', configType: 1, maxIters: 5,
     numCtx: undefined, numPredict: undefined, temperature: undefined, topP: undefined,
-    keepAlive: '', thinkingLevel: '', remark: ''
+    keepAlive: '', thinkingLevel: '', embeddingDim: undefined, remark: ''
   })
 }
 
@@ -275,6 +301,7 @@ async function handleEdit(row) {
   Object.assign(form, {
     id: data.id,
     configName: data.configName,
+    modelType: data.modelType || 1,
     modelGroup: data.modelGroup || '',
     baseType: data.baseType || 'ollama',
     apiKey: data.apiKey || '',
@@ -291,6 +318,7 @@ async function handleEdit(row) {
     topP: data.topP,
     keepAlive: data.keepAlive || '',
     thinkingLevel: data.thinkingLevel || '',
+    embeddingDim: data.embeddingDim,
     remark: data.remark
   })
   showDialog.value = true

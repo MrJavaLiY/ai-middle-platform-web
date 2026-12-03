@@ -202,39 +202,64 @@
     </el-dialog>
 
     <!-- 任务详情弹窗 -->
-    <el-dialog v-model="showDetailDialog" title="任务详情" width="640px" destroy-on-close>
-      <el-descriptions :column="2" border v-if="taskDetail">
-        <el-descriptions-item label="任务ID">{{ taskDetail.id }}</el-descriptions-item>
-        <el-descriptions-item label="状态">
-          <el-tag :type="statusTagType(taskDetail.status)" size="small">{{ taskDetail.statusDesc }}</el-tag>
-        </el-descriptions-item>
-        <el-descriptions-item label="模型配置ID">{{ taskDetail.modelConfigId || '-' }}</el-descriptions-item>
-        <el-descriptions-item label="模型分组">{{ taskDetail.modelGroup || '-' }}</el-descriptions-item>
-        <el-descriptions-item label="任务分类">{{ taskDetail.taskCategory }}</el-descriptions-item>
-        <el-descriptions-item label="回调类型">{{ taskDetail.callbackType }}</el-descriptions-item>
-        <el-descriptions-item label="回调地址">{{ taskDetail.callbackAddress }}</el-descriptions-item>
-        <el-descriptions-item label="重试次数">{{ taskDetail.retryCount }}</el-descriptions-item>
-        <el-descriptions-item label="入队时间">{{ formatDateTime(taskDetail.enqueueTime) }}</el-descriptions-item>
-        <el-descriptions-item label="开始推理时间">{{ formatDateTime(taskDetail.startInferenceTime) }}</el-descriptions-item>
-        <el-descriptions-item label="结束推理时间">{{ formatDateTime(taskDetail.endInferenceTime) }}</el-descriptions-item>
-        <el-descriptions-item label="回调完成时间">{{ formatDateTime(taskDetail.callbackTime) }}</el-descriptions-item>
-        <el-descriptions-item label="创建时间" :span="2">{{ formatDateTime(taskDetail.createTime) }}</el-descriptions-item>
-        <el-descriptions-item label="提示词" :span="2">
-          <div style="white-space: pre-wrap; max-height: 120px; overflow-y: auto;">{{ taskDetail.prompt }}</div>
-        </el-descriptions-item>
-        <el-descriptions-item label="系统提示词" :span="2" v-if="taskDetail.sysPrompt">
-          <div style="white-space: pre-wrap; max-height: 120px; overflow-y: auto;">{{ taskDetail.sysPrompt }}</div>
-        </el-descriptions-item>
-        <el-descriptions-item label="推理结果" :span="2" v-if="taskDetail.responseContent">
-          <div style="white-space: pre-wrap; max-height: 200px; overflow-y: auto;">{{ taskDetail.responseContent }}</div>
-        </el-descriptions-item>
-        <el-descriptions-item label="回调结果" :span="2" v-if="taskDetail.callbackResult">
-          {{ taskDetail.callbackResult }}
-        </el-descriptions-item>
-        <el-descriptions-item label="错误信息" :span="2" v-if="taskDetail.errorMessage">
-          <span style="color: #f56c6c">{{ taskDetail.errorMessage }}</span>
-        </el-descriptions-item>
-      </el-descriptions>
+    <el-dialog v-model="showDetailDialog" title="任务详情" width="800px" destroy-on-close>
+      <div v-if="taskDetail" class="task-detail">
+        <!-- 基本信息 -->
+        <el-descriptions :column="3" border class="detail-section">
+          <el-descriptions-item label="任务ID" :span="1">{{ taskDetail.id }}</el-descriptions-item>
+          <el-descriptions-item label="状态" :span="1">
+            <el-tag :type="statusTagType(taskDetail.status)" size="small">{{ taskDetail.statusDesc }}</el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="任务分类" :span="1">{{ taskDetail.taskCategory }}</el-descriptions-item>
+          <el-descriptions-item label="模型配置ID" :span="1">{{ taskDetail.modelConfigId || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="模型分组" :span="1">{{ taskDetail.modelGroup || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="重试次数" :span="1">{{ taskDetail.retryCount }}</el-descriptions-item>
+        </el-descriptions>
+
+        <!-- 回调信息 -->
+        <el-descriptions :column="2" border class="detail-section">
+          <el-descriptions-item label="回调类型">{{ taskDetail.callbackType }}</el-descriptions-item>
+          <el-descriptions-item label="回调地址">{{ taskDetail.callbackAddress || '-' }}</el-descriptions-item>
+        </el-descriptions>
+
+        <!-- 时间节点 -->
+        <el-descriptions :column="2" border class="detail-section">
+          <el-descriptions-item label="入队时间">{{ formatDateTime(taskDetail.enqueueTime) }}</el-descriptions-item>
+          <el-descriptions-item label="开始推理时间">{{ formatDateTime(taskDetail.startInferenceTime) }}</el-descriptions-item>
+          <el-descriptions-item label="结束推理时间">{{ formatDateTime(taskDetail.endInferenceTime) }}</el-descriptions-item>
+          <el-descriptions-item label="回调完成时间">{{ formatDateTime(taskDetail.callbackTime) }}</el-descriptions-item>
+          <el-descriptions-item label="创建时间" :span="2">{{ formatDateTime(taskDetail.createTime) }}</el-descriptions-item>
+        </el-descriptions>
+
+        <!-- 提示词内容 -->
+        <div class="content-section">
+          <div class="content-label">推理提示词</div>
+          <div class="content-box">{{ taskDetail.prompt }}</div>
+        </div>
+
+        <div class="content-section" v-if="taskDetail.sysPrompt">
+          <div class="content-label">系统提示词</div>
+          <div class="content-box">{{ taskDetail.sysPrompt }}</div>
+        </div>
+
+        <!-- 推理结果 -->
+        <div class="content-section" v-if="taskDetail.responseContent">
+          <div class="content-label">推理结果</div>
+          <div class="content-box result-box">{{ taskDetail.responseContent }}</div>
+        </div>
+
+        <!-- 回调结果 -->
+        <div class="content-section" v-if="taskDetail.callbackResult">
+          <div class="content-label">回调结果</div>
+          <div class="content-box">{{ taskDetail.callbackResult }}</div>
+        </div>
+
+        <!-- 错误信息 -->
+        <div class="content-section" v-if="taskDetail.errorMessage">
+          <div class="content-label">错误信息</div>
+          <div class="content-box error-box">{{ taskDetail.errorMessage }}</div>
+        </div>
+      </div>
     </el-dialog>
   </div>
 </template>
@@ -242,7 +267,7 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { queryTasks, getTaskDetail, submitTask, cancelTask, queryAuditLogs, getAuditLogDetail } from '../api/queue'
+import { queryTasks, getTaskDetail, submitTask, cancelTask, queryAuditLogs } from '../api/queue'
 import { formatDateTime } from '../utils/format'
 
 const activeTab = ref('tasks')
@@ -362,8 +387,7 @@ const showLogDetailDialog = ref(false)
 const logDetail = ref(null)
 
 async function viewLogDetail(row) {
-  const data = await getAuditLogDetail(row.id)
-  logDetail.value = data
+  logDetail.value = row
   showLogDetailDialog.value = true
 }
 
@@ -378,4 +402,52 @@ onMounted(() => {
 .queue-manage { height: 100%; }
 .search-form { margin-bottom: 16px; }
 .pagination { margin-top: 16px; display: flex; justify-content: flex-end; }
+
+/* 任务详情弹窗样式 */
+.task-detail {
+  max-height: 70vh;
+  overflow-y: auto;
+  padding-right: 8px;
+}
+
+.task-detail .detail-section {
+  margin-bottom: 16px;
+}
+
+.task-detail .content-section {
+  margin-bottom: 16px;
+}
+
+.task-detail .content-label {
+  font-weight: 500;
+  font-size: 14px;
+  color: #606266;
+  margin-bottom: 8px;
+  padding-left: 12px;
+  border-left: 3px solid #409eff;
+}
+
+.task-detail .content-box {
+  background: #f5f7fa;
+  border-radius: 4px;
+  padding: 12px 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 200px;
+  overflow-y: auto;
+  color: #303133;
+}
+
+.task-detail .result-box {
+  background: #f0f9eb;
+  border: 1px solid #e1f3d8;
+}
+
+.task-detail .error-box {
+  background: #fef0f0;
+  border: 1px solid #fde2e2;
+  color: #f56c6c;
+}
 </style>

@@ -49,3 +49,12 @@ export function stopConfig(id) {
     method: 'post'
   })
 }
+
+// 文本向量化
+export function generateEmbedding(data) {
+  return request({
+    url: '/api/ai/embedding/generate',
+    method: 'post',
+    data
+  })
+}

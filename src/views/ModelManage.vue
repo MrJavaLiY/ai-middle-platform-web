@@ -50,7 +50,16 @@
         </template>
       </el-table-column>
       <el-table-column prop="modelName" label="模型名称" width="140" />
-      <el-table-column prop="ollamaBaseUrl" label="Ollama地址" min-width="180" show-overflow-tooltip />
+      <el-table-column prop="ragCollections" label="知识库" width="150" show-overflow-tooltip>
+        <template #default="{ row }">
+          <template v-if="row.ragCollections">
+            <el-tag v-for="name in row.ragCollections.split(',')" :key="name" type="warning" size="small"
+              style="margin: 2px 4px 2px 0">{{ name }}</el-tag>
+          </template>
+          <span v-else>-</span>
+        </template>
+      </el-table-column>
+      <el-table-column prop="modelBaseUrl" label="服务地址" min-width="180" show-overflow-tooltip />
       <el-table-column prop="agentName" label="Agent名称" width="130" />
       <el-table-column prop="timeoutSeconds" label="超时(秒)" width="90" align="center" />
       <el-table-column prop="maxIters" label="最大迭代" width="90" align="center" />
@@ -131,8 +140,8 @@
             <el-option label="OpenAI（商用API）" value="openai" />
           </el-select>
         </el-form-item>
-        <el-form-item :label="form.baseType === 'ollama' ? 'Ollama地址' : '服务地址'" prop="ollamaBaseUrl">
-          <el-input v-model="form.ollamaBaseUrl"
+        <el-form-item :label="form.baseType === 'ollama' ? 'Ollama地址' : '服务地址'" prop="modelBaseUrl">
+          <el-input v-model="form.modelBaseUrl"
             :placeholder="form.baseType === 'ollama' ? '如: http://localhost:11434' : '如: https://api.openai.com/v1'" />
         </el-form-item>
         <el-form-item v-if="form.baseType !== 'ollama'" label="API密钥" prop="apiKey">
@@ -141,6 +150,15 @@
         </el-form-item>
         <el-form-item label="模型名称" prop="modelName">
           <el-input v-model="form.modelName" placeholder="如: llama3" />
+        </el-form-item>
+        <el-form-item label="知识库绑定" v-if="form.modelType === 1">
+          <el-select v-model="form.ragCollections" multiple filterable allow-create default-first-option
+            placeholder="可选，选择或输入知识库名称" style="width: 100%">
+            <el-option v-for="name in collectionOptions" :key="name" :label="name" :value="name" />
+          </el-select>
+          <div style="color: #909399; font-size: 12px; line-height: 1.4; margin-top: 4px;">
+            提交RAG检索增强推理任务时自动检索这些知识库，可多选；请求中可覆盖
+          </div>
         </el-form-item>
         <!-- LLM大模型专属字段 -->
         <template v-if="form.modelType === 1">
@@ -218,6 +236,7 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { queryConfigs, getConfigDetail, saveConfig, deleteConfig, startConfig, stopConfig } from '../api/model'
+import { listCollections } from '../api/rag'
 import { formatDateTime } from '../utils/format'
 
 // ========== 列表查询 ==========
@@ -249,8 +268,9 @@ const form = reactive({
   modelGroup: '',
   baseType: 'ollama',
   apiKey: '',
-  ollamaBaseUrl: '',
+  modelBaseUrl: '',
   modelName: '',
+  ragCollections: [],
   timeoutSeconds: 300,
   agentName: '',
   sysPrompt: '',
@@ -266,11 +286,21 @@ const form = reactive({
   remark: ''
 })
 
+// 知识库（Milvus Collection）选项，加载失败时静默降级为手动输入
+const collectionOptions = ref([])
+async function loadCollections() {
+  try {
+    collectionOptions.value = await listCollections() || []
+  } catch (e) {
+    collectionOptions.value = []
+  }
+}
+
 const rules = computed(() => ({
   configName: [{ required: true, message: '请输入配置名称', trigger: 'blur' }],
   modelType: [{ required: true, message: '请选择模型类型', trigger: 'change' }],
   baseType: [{ required: true, message: '请选择基座类型', trigger: 'change' }],
-  ollamaBaseUrl: [{ required: true, message: '请输入服务地址', trigger: 'blur' }],
+  modelBaseUrl: [{ required: true, message: '请输入服务地址', trigger: 'blur' }],
   modelName: [{ required: true, message: '请输入模型名称', trigger: 'blur' }],
   agentName: [{ required: form.modelType === 1, message: '请输入Agent名称', trigger: 'blur' }],
   configType: [{ required: form.modelType === 1, message: '请选择配置类型', trigger: 'change' }],
@@ -281,7 +311,7 @@ const rules = computed(() => ({
 function resetForm() {
   Object.assign(form, {
     id: undefined, configName: '', modelType: 1, modelGroup: '', baseType: 'ollama', apiKey: '',
-    ollamaBaseUrl: '', modelName: '',
+    modelBaseUrl: '', modelName: '', ragCollections: [],
     timeoutSeconds: 300, agentName: '', sysPrompt: '', configType: 1, maxIters: 5,
     numCtx: undefined, numPredict: undefined, temperature: undefined, topP: undefined,
     keepAlive: '', thinkingLevel: '', embeddingDim: undefined, remark: ''
@@ -305,8 +335,9 @@ async function handleEdit(row) {
     modelGroup: data.modelGroup || '',
     baseType: data.baseType || 'ollama',
     apiKey: data.apiKey || '',
-    ollamaBaseUrl: data.ollamaBaseUrl,
+    modelBaseUrl: data.modelBaseUrl,
     modelName: data.modelName,
+    ragCollections: data.ragCollections ? data.ragCollections.split(',').filter(Boolean) : [],
     timeoutSeconds: data.timeoutSeconds,
     agentName: data.agentName,
     sysPrompt: data.sysPrompt,
@@ -329,7 +360,11 @@ async function handleSave() {
   if (!valid) return
   saveLoading.value = true
   try {
-    await saveConfig(form)
+    const payload = {
+      ...form,
+      ragCollections: form.modelType === 1 ? (form.ragCollections || []).join(',') : ''
+    }
+    await saveConfig(payload)
     ElMessage.success(isEdit.value ? '编辑成功' : '新增成功')
     showDialog.value = false
     loadConfigs()
@@ -364,6 +399,7 @@ async function handleStop(row) {
 // ========== 初始化 ==========
 onMounted(() => {
   loadConfigs()
+  loadCollections()
 })
 </script>
 

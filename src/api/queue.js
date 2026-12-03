@@ -26,6 +26,15 @@ export function submitTask(data) {
   })
 }
 
+// 提交RAG检索增强推理任务（先检索知识库再推理，回调携带来源引用）
+export function submitRagTask(data) {
+  return request({
+    url: '/api/ai/inference/submit-rag',
+    method: 'post',
+    data
+  })
+}
+
 // 取消任务
 export function cancelTask(id) {
   return request({

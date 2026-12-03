@@ -39,6 +39,13 @@
             </template>
           </el-table-column>
           <el-table-column prop="taskCategory" label="任务分类" width="130" />
+          <el-table-column label="类型" width="90" align="center">
+            <template #default="{ row }">
+              <el-tag :type="row.ragParams ? 'warning' : 'info'" size="small">
+                {{ row.ragParams ? 'RAG' : '普通' }}
+              </el-tag>
+            </template>
+          </el-table-column>
           <el-table-column prop="prompt" label="提示词" min-width="180" show-overflow-tooltip />
           <el-table-column prop="sysPrompt" label="系统提示词" width="140" show-overflow-tooltip>
             <template #default="{ row }">{{ row.sysPrompt || '-' }}</template>
@@ -153,6 +160,25 @@
         <el-form-item label="系统提示词">
           <el-input v-model="submitForm.sysPrompt" type="textarea" :rows="3" placeholder="可选，仅基础模型类型任务使用" />
         </el-form-item>
+        <el-form-item label="知识库检索">
+          <el-switch v-model="submitForm.ragEnabled" active-text="RAG增强" />
+          <div style="color: #909399; font-size: 12px; line-height: 1.4; margin-top: 4px;">
+            开启后先检索模型配置绑定的知识库，再组装提示词推理，回调结果携带来源引用
+          </div>
+        </el-form-item>
+        <template v-if="submitForm.ragEnabled">
+          <el-form-item label="返回条数(topK)">
+            <el-input-number v-model="submitForm.ragTopK" :min="1" :max="50" style="width: 100%" placeholder="默认5" />
+          </el-form-item>
+          <el-form-item label="相似度阈值">
+            <el-input-number v-model="submitForm.ragScoreThreshold" :min="0" :max="1" :step="0.05"
+              style="width: 100%" placeholder="默认0.0" />
+          </el-form-item>
+          <el-form-item label="提示词模板">
+            <el-input v-model="submitForm.ragTemplate" type="textarea" :rows="3"
+              placeholder="可选，须包含{context}与{question}占位符，留空使用内置模板" />
+          </el-form-item>
+        </template>
         <el-form-item label="回调类型" prop="callbackType">
           <el-select v-model="submitForm.callbackType" placeholder="请选择" style="width: 100%">
             <el-option label="REDIS" value="REDIS" />
@@ -242,6 +268,32 @@
           <div class="content-box">{{ taskDetail.sysPrompt }}</div>
         </div>
 
+        <!-- RAG检索参数 -->
+        <div class="content-section" v-if="taskDetail.ragParams">
+          <div class="content-label">RAG检索参数</div>
+          <el-descriptions :column="2" border size="small">
+            <el-descriptions-item label="检索知识库">{{ ragParamsView.collections }}</el-descriptions-item>
+            <el-descriptions-item label="返回条数">{{ ragParamsView.topK }}</el-descriptions-item>
+            <el-descriptions-item label="相似度阈值">{{ ragParamsView.scoreThreshold }}</el-descriptions-item>
+            <el-descriptions-item label="Embedding配置">{{ ragParamsView.embeddingConfigId }}</el-descriptions-item>
+            <el-descriptions-item label="提示词模板" :span="2">
+              <div style="white-space: pre-wrap;">{{ ragParamsView.template }}</div>
+            </el-descriptions-item>
+          </el-descriptions>
+        </div>
+
+        <!-- RAG检索来源 -->
+        <div class="content-section" v-if="ragSourcesView.length">
+          <div class="content-label">检索来源（{{ ragSourcesView.length }}条）</div>
+          <div v-for="(src, idx) in ragSourcesView" :key="idx" class="rag-source-item">
+            <div class="rag-source-head">
+              <el-tag type="warning" size="small">{{ src.collection }}</el-tag>
+              <span class="rag-source-score">相似度 {{ Number(src.score).toFixed(4) }}</span>
+            </div>
+            <div class="content-box" style="margin-top: 6px;">{{ src.content }}</div>
+          </div>
+        </div>
+
         <!-- 推理结果 -->
         <div class="content-section" v-if="taskDetail.responseContent">
           <div class="content-label">推理结果</div>
@@ -265,9 +317,9 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { computed, ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { queryTasks, getTaskDetail, submitTask, cancelTask, queryAuditLogs } from '../api/queue'
+import { queryTasks, getTaskDetail, submitTask, submitRagTask, cancelTask, queryAuditLogs } from '../api/queue'
 import { formatDateTime } from '../utils/format'
 
 const activeTab = ref('tasks')
@@ -306,7 +358,11 @@ const submitForm = reactive({
   sysPrompt: '',
   callbackType: 'DB',
   callbackAddress: '',
-  maxRetry: 3
+  maxRetry: 3,
+  ragEnabled: false,
+  ragTopK: undefined,
+  ragScoreThreshold: undefined,
+  ragTemplate: ''
 })
 const submitRules = {
   modelConfigId: [{
@@ -337,10 +393,24 @@ async function handleSubmitTask() {
   if (!valid) return
   submitLoading.value = true
   try {
-    await submitTask(submitForm)
-    ElMessage.success('任务提交成功')
+    const { ragEnabled, ragTopK, ragScoreThreshold, ragTemplate, ...base } = submitForm
+    if (ragEnabled) {
+      const rag = {}
+      if (ragTopK !== undefined && ragTopK !== null) rag.topK = ragTopK
+      if (ragScoreThreshold !== undefined && ragScoreThreshold !== null) rag.scoreThreshold = ragScoreThreshold
+      if (ragTemplate && ragTemplate.trim()) rag.template = ragTemplate.trim()
+      await submitRagTask({ ...base, rag })
+      ElMessage.success('RAG任务提交成功')
+    } else {
+      await submitTask(base)
+      ElMessage.success('任务提交成功')
+    }
     showSubmitDialog.value = false
-    Object.assign(submitForm, { modelConfigId: undefined, modelGroup: '', taskCategory: '', prompt: '', sysPrompt: '', callbackType: 'DB', callbackAddress: '', maxRetry: 3 })
+    Object.assign(submitForm, {
+      modelConfigId: undefined, modelGroup: '', taskCategory: '', prompt: '', sysPrompt: '',
+      callbackType: 'DB', callbackAddress: '', maxRetry: 3,
+      ragEnabled: false, ragTopK: undefined, ragScoreThreshold: undefined, ragTemplate: ''
+    })
     loadTasks()
   } finally {
     submitLoading.value = false
@@ -350,6 +420,27 @@ async function handleSubmitTask() {
 // ========== 任务详情 ==========
 const showDetailDialog = ref(false)
 const taskDetail = ref(null)
+
+function parseJson(str, fallback) {
+  try {
+    return str ? JSON.parse(str) : fallback
+  } catch (e) {
+    return fallback
+  }
+}
+
+const ragParamsView = computed(() => {
+  const params = parseJson(taskDetail.value?.ragParams, {})
+  return {
+    collections: params.collections && params.collections.length ? params.collections.join('、') : '跟随模型配置绑定',
+    topK: params.topK ?? '默认(5)',
+    scoreThreshold: params.scoreThreshold ?? '默认(0.0)',
+    embeddingConfigId: params.embeddingConfigId ?? '平台默认',
+    template: params.template || '（内置默认模板）'
+  }
+})
+
+const ragSourcesView = computed(() => parseJson(taskDetail.value?.ragSources, []) || [])
 
 async function viewTaskDetail(row) {
   const data = await getTaskDetail(row.id)
@@ -449,5 +540,20 @@ onMounted(() => {
   background: #fef0f0;
   border: 1px solid #fde2e2;
   color: #f56c6c;
+}
+
+.task-detail .rag-source-item {
+  margin-bottom: 10px;
+}
+
+.task-detail .rag-source-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-detail .rag-source-score {
+  font-size: 12px;
+  color: #909399;
 }
 </style>
